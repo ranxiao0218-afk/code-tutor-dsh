@@ -23,12 +23,27 @@ scores = logits[:, -1, :]
 
 两行都有两个有效位置，所以用 `mask.sum(dim=1) - 1` 会给出两个 1，第二行就会取错。[参考实现](examples/last_token.py)把无效位置标成 −1，再逐行取最大的有效下标。全为填充的行会报错。
 
+## 同一张布尔掩码，为什么输出从 4 变成了 100？
+
+把三个位置的值设为 `[2, 6, 100]`，最后一项是填充。[这个实验](examples/attention_mask.py)把查询和键都设成零，使用单头注意力和单位投影。这样所有可见位置的权重相同，输出就是它们的平均值。
+
+| PyTorch 调用 | 布尔掩码 | 可见值 | 输出 |
+| --- | --- | --- | ---: |
+| `MultiheadAttention` 的 `key_padding_mask` | `[False, False, True]` | 2 和 6 | 4 |
+| `scaled_dot_product_attention` 的 `attn_mask` | `[False, False, True]` | 100 | 100 |
+| 上一行改用取反后的掩码 | `[True, True, False]` | 2 和 6 | 4 |
+
+在第一个参数里，`True` 标记要忽略的键。在第二个参数里，`True` 标记允许参与计算的位置。批量执行时还要把 `[B, T]` 扩成 `[B, 1, 1, T]`，让掩码沿注意力头和查询位置广播。这个例子只讨论布尔掩码，浮点加性掩码有不同的语义。
+
+[对照测试](examples/test_attention_mask.py)逐一验证了 3 个键的 7 种非空可见组合，并把填充值从 100 换成 −100，确保它不影响正确结果。
+
 ## 在本地验证
 
 在装有 PyTorch 的 Python 环境中运行以下命令。示例使用手工构造的分数，无需下载模型。测试枚举了长度为 4 的全部 15 种非空二值掩码。
 
 ```bash
 python examples/last_token.py
+python examples/attention_mask.py
 python -m unittest discover -s examples -v
 ```
 
